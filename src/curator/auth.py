@@ -1,6 +1,7 @@
 from mwoauth import ConsumerToken, Handshaker, RequestToken
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel
 import os
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -15,6 +16,41 @@ handshaker = Handshaker(
     consumer_token,
     user_agent='Curator / Toolforge curator.toolforge.org / Wikimedia Commons User:DaxServer'
 )
+
+
+class APIKeyRequest(BaseModel):
+    api_key: str
+
+
+@router.post('/register')
+async def register(request: Request, payload: APIKeyRequest):
+    expected_api_key = os.getenv('X_API_KEY')
+    username = os.getenv('X_USERNAME')
+
+    if not expected_api_key:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail='API key not configured'
+        )
+
+    if payload.api_key != expected_api_key:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail='Unauthorized'
+        )
+
+    if not username:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail='Username not configured'
+        )
+
+    request.session['user'] = {'username': username}
+
+    return JSONResponse({
+        'message': 'Registered',
+        'username': username
+    })
 
 
 @router.get('/login')
