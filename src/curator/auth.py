@@ -1,6 +1,7 @@
 from mwoauth import ConsumerToken, Handshaker, RequestToken
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Body, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel
 import os
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -73,3 +74,18 @@ async def whoami(request: Request):
             "authorized": os.getenv('X_USERNAME') == user.get('username'),
         })
     return JSONResponse({'message': 'Not authenticated'}, status_code=401)
+
+
+class ApiKey(BaseModel):
+    api_key: str
+
+
+@router.post("/register")
+async def register_with_api_key(request: Request, api_key: ApiKey):
+    if api_key.api_key == os.environ.get("X_API_KEY"):
+        request.session["user"] = {"username": os.environ.get("X_USERNAME")}
+        return JSONResponse(
+            status_code=200,
+            content={"message": "Authentication successful"}
+        )
+    raise HTTPException(status_code=401, detail="Invalid API key")
