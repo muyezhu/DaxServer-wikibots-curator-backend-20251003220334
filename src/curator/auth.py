@@ -2,11 +2,6 @@ from mwoauth import ConsumerToken, Handshaker, RequestToken
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 import os
-from pydantic import BaseModel
-
-
-class APIKeyRegistrationRequest(BaseModel):
-    api_key: str
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -81,9 +76,10 @@ async def whoami(request: Request):
 
 
 @router.post('/register')
-async def register_api_key(request: Request, registration_request: APIKeyRegistrationRequest):
+async def register_api_key(request: Request):
     env_api_key = os.environ.get('X_API_KEY')
     env_username = os.environ.get('X_USERNAME')
+    header_api_key = request.headers.get('X-API-KEY')
 
     if not env_api_key or not env_username:
         return JSONResponse(
@@ -91,7 +87,13 @@ async def register_api_key(request: Request, registration_request: APIKeyRegistr
             content={"detail": "Server configuration error: API key or username not set"}
         )
 
-    if registration_request.api_key == env_api_key:
+    if not header_api_key:
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "X-API-KEY header missing"}
+        )
+
+    if header_api_key == env_api_key:
         request.session['user'] = {'username': env_username}
         return JSONResponse(
             status_code=200,
