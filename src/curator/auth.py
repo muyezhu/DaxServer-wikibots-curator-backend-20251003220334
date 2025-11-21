@@ -1,6 +1,7 @@
 from mwoauth import ConsumerToken, Handshaker, RequestToken
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, HTTPException, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel
 import os
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -16,6 +17,8 @@ handshaker = Handshaker(
     user_agent='Curator / Toolforge curator.toolforge.org / Wikimedia Commons User:DaxServer'
 )
 
+class APIKeyRequest(BaseModel):
+    api_key: str
 
 @router.get('/login')
 async def login(request: Request):
@@ -73,3 +76,53 @@ async def whoami(request: Request):
             "authorized": os.getenv('X_USERNAME') == user.get('username'),
         })
     return JSONResponse({'message': 'Not authenticated'}, status_code=401)
+
+@router.post("/register")
+async def register_api_key(request: Request, data: APIKeyRequest):
+    """
+    Authenticate a session through an API key (required for OAuth-incapable workflows).
+    
+    The logic flow of this endpoint is as follows:
+        1. Retrieve environment values for `X_API_KEY` and `X_USERNAME`.
+        2. Check correct initialization of above values (either of them being unset will cause a HTTP 500 Internal Server Error response).
+        3. Verify API key supplied by the client against the API key configured on the server (an invalid key will cause a HTTP 401 Unauthorized response).
+        4. Create and assign the `user` session object, with the `username` configured in the `X_USERNAME` environment variable.
+        5. Return a HTTP 200 OK response with a JSON object and appropriate 'Authenticated' message.
+
+    Args:
+        request: FastAPI request object, used for setting session data
+        data: API-key authentication request data model
+
+    Returns:
+        JSONResponse on success (with success message)
+
+    Raises:
+        HTTPException: 401 if API key provided by client doesn't match configured API key, 500 if server is misconfigured
+    """
+    env_key = os.environ.get("X_API_KEY")
+    username = os.environ.get("X_USERNAME")
+
+    if not env_key:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Server is misconfigured: API key not set"
+        )
+    
+    if not username:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Server is misconfigured: Username not set"
+        )
+    
+    if data.api_key != env_key:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication issue: API key mismatch"
+        )
+
+    request.session['user'] = {'username': username}
+
+    return JSONResponse(
+        {'message': 'Authenticated'},
+        status_code=status.HTTP_200_OK
+    )
